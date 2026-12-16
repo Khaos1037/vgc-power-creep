@@ -248,7 +248,7 @@ def get_secret(name: str, default: str | None = None) -> str | None:
 
 
 def ask_llm(results: dict, team: dict | None, question: str) -> tuple[str | None, str | None]:
-    key = get_secret("GROQ_API_KEY")
+    key = (get_secret("GROQ_API_KEY") or "").strip().strip('"').strip("'")
     if not key:
         return None, "No Groq API key is configured, so the AI explainer is switched off. The rule-based summary below still applies."
     system, user = load_prompt()
@@ -269,9 +269,14 @@ def ask_llm(results: dict, team: dict | None, question: str) -> tuple[str | None
             },
             timeout=45,
         )
-        r.raise_for_status()
+        if not r.ok:
+            try:
+                detail = r.json().get("error", {}).get("message", r.text[:200])
+            except Exception:
+                detail = r.text[:200]
+            return None, f"Groq returned HTTP {r.status_code}: {detail}"
         return r.json()["choices"][0]["message"]["content"], None
-    except Exception as exc:  # network, quota, bad model name
+    except Exception as exc:  # network failure, timeout
         return None, f"The AI explainer could not be reached ({type(exc).__name__}). Use the rule-based summary instead."
 
 
