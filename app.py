@@ -247,6 +247,29 @@ def get_secret(name: str, default: str | None = None) -> str | None:
         return default
 
 
+PREFERRED_MODELS = [
+    "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant", "moonshotai/kimi-k2-instruct-0905", "qwen/qwen3-32b",
+]
+SKIP_WORDS = ("whisper", "orpheus", "guard", "tts", "compound", "embed", "safeguard")
+
+
+def pick_groq_model(key: str) -> str:
+    """Ask Groq which models this key can use and pick the best chat model."""
+    override = get_secret("GROQ_MODEL")
+    if override:
+        return override
+    r = requests.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {key}"}, timeout=20)
+    r.raise_for_status()
+    ids = [m["id"] for m in r.json().get("data", []) if not any(w in m["id"].lower() for w in SKIP_WORDS)]
+    for m in PREFERRED_MODELS:
+        if m in ids:
+            return m
+    if not ids:
+        raise RuntimeError("no chat models available for this key")
+    return sorted(ids)[0]
+
+
 def ask_llm(results: dict, team: dict | None, question: str) -> tuple[str | None, str | None]:
     key = (get_secret("GROQ_API_KEY") or "").strip().strip('"').strip("'")
     if not key:
@@ -262,7 +285,7 @@ def ask_llm(results: dict, team: dict | None, question: str) -> tuple[str | None
             GROQ_URL,
             headers={"Authorization": f"Bearer {key}"},
             json={
-                "model": get_secret("GROQ_MODEL", MODEL_NAME_DEFAULT),
+                "model": pick_groq_model(key),
                 "temperature": 0.2,
                 "max_tokens": 700,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
